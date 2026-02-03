@@ -1,0 +1,1021 @@
+---
+title: "World Happiness Report Project 01 Group 11"
+output:
+  pdf_document: default
+  html_document: default
+date: "2025-10-24"
+---
+
+```{r}
+# Load Libraries
+
+library(readr)
+library(dplyr)
+library(tidyr)
+library(psych)
+library(skimr)
+library(ggplot2)
+library(corrplot)
+library(ggcorrplot)
+library(plotly)
+library(naniar)
+library(VIM)
+library(ineq)
+library(ggthemes)
+library(cowplot)
+library(gridExtra)
+library(janitor)
+library(stringr)
+library(naniar)
+library(tibble)
+library(reshape2)
+```
+
+
+```{r}
+
+# Load Data set
+
+happiness <- read_delim("Happiness.csv", delim = ";", show_col_types = FALSE)
+
+```
+
+
+```{r}
+
+# Show Initial Data set
+
+head(happiness)
+
+```
+
+
+```{r}
+# Show types of columns
+str(happiness)
+```
+
+# Data Pre-processing
+
+```{r}
+
+# Ready Data for Cleaning and Column Renaming
+happiness <- readr::read_delim(
+  file = "Happiness.csv",
+  delim = ";",
+  col_types = cols(.default = "c"),  # reads everything as char
+  locale = locale(encoding = "UTF-8"),
+  trim_ws = TRUE,
+  show_col_types = FALSE
+) |>
+  janitor::clean_names()  # column rename
+
+```
+
+
+```{r}
+head(happiness)
+```
+
+
+```{r}
+
+# Replacing all the commas with dots for numeric conversion
+happiness <- happiness %>%
+  mutate(across(
+    .cols = -c(country_name),        # convert all except these two
+    .fns  = ~ suppressWarnings(as.numeric(str_replace_all(., ",", ".")))
+  ))
+```
+
+
+```{r}
+head(happiness)
+#str(happiness)
+```
+
+```{r}
+colnames(happiness)
+```
+
+
+#  Data Description
+
+```{r}
+
+# Mean, Median, Quantile for each numeric column
+
+# Overview of data types and number of missing values
+glimpse(happiness)
+
+# Summary of all numeric columns
+summary(select(happiness, where(is.numeric)))
+
+```
+
+```{r}
+
+# Histogram for each numeric column
+
+happiness %>%
+  select(where(is.numeric)) %>%
+  pivot_longer(cols = everything(), names_to = "variable", values_to = "value") %>%
+  ggplot(aes(x = value)) +
+  geom_histogram(bins = 30, fill = "darkseagreen3", color = "black") +
+  facet_wrap(~ variable, scales = "free") +
+  labs(title = "Distribution of Numeric Variables")
+
+ggsave("Distribution of Numeric Variables.png", width = 10, height = 6, dpi = 300)
+
+```
+
+
+```{r}
+# Box plot for all numeric columns
+
+# Scaling numeric variables 
+happiness_scaled <- happiness %>%
+  select(where(is.numeric)) %>%
+  mutate(across(everything(), ~ scale(.) %>% as.numeric())) %>%
+  pivot_longer(cols = everything(), names_to = "Variable", values_to = "Value")
+
+# Plot
+ggplot(happiness_scaled, aes(x = Variable, y = Value)) +
+  geom_boxplot(fill = "palegreen3", color = "black", outlier.color = "gray30") +
+  stat_summary(fun = mean, geom = "point", shape = 18, size = 2.5, color = "firebrick3") +
+  labs(
+    title = "Standardized Distribution of Numeric Variables",
+    subtitle = "Z-score standardized (red triangles show mean values)",
+    x = "Numeric Variables",
+    y = "Standardized Value (Z-score)"
+  ) +
+  theme_minimal(base_size = 12) +
+  theme(
+    plot.title = element_text(face = "bold", size = 16),
+    plot.subtitle = element_text(size = 14, color = "gray30"),
+    axis.text.x = element_text(angle = 75, hjust = 1, size = 9),
+    panel.grid.minor = element_blank()
+  )
+
+
+ggsave("Standardized_Boxplot for Data Description.png", width = 13, height = 10, dpi = 300)
+
+```
+
+
+# Ques 03 Missing Values
+
+```{r}
+# Percentage of missing values in each column
+
+missing_summary <- happiness %>%
+  summarise(across(everything(), ~ mean(is.na(.)) * 100)) %>%
+  pivot_longer(everything(), names_to = "variable", values_to = "missing_percent") %>%
+  arrange(desc(missing_percent))
+
+missing_summary
+```
+
+
+```{r}
+
+#Visualization
+
+ggplot(missing_summary, aes(x = reorder(variable, -missing_percent), y = missing_percent)) +
+  geom_col(fill = "orange") +
+  coord_flip() +
+  labs(title = "Percentage of Missing Values per Variable",
+       x = "Variable",
+       y = "Missing (%)")
+
+ggsave("Percentage of Missing Values by Variables.png", width = 8, height = 6, dpi = 300)
+
+```
+# ```{r}
+# library(dplyr)
+# library(ggplot2)
+# library(stringr)
+# library(scales)
+# 
+# # top 10 (your object name may already exist)
+# top_missing <- missing_summary %>% slice_max(missing_percent, n = 10)
+# 
+# # Helper: prettier labels (wrap + optional underscore -> space)
+# fmt_labels <- function(x) {
+#   x |>
+#     str_replace_all("_", " ") |>
+#     str_wrap(width = 38)   # adjust wrap width if needed
+# }
+# 
+# p <- ggplot(
+#   top_missing,
+#   aes(x = reorder(variable, missing_percent), y = missing_percent)
+# ) +
+#   geom_col(fill = "tomato") +
+#   coord_flip() +
+#   labs(
+#     title = "Top 10 Variables with Most Missing Data",
+#     x = NULL,                        # hide redundant "Variable" axis title
+#     y = "Missing (%)"
+#   ) +
+#   scale_x_discrete(labels = fmt_labels) +
+#   scale_y_continuous(
+#     limits = c(0, NA),
+#     expand = expansion(mult = c(0, 0.05))
+#   ) +
+#   theme_minimal(base_size = 14) +    # base font size for the whole plot
+#   theme(
+#     axis.text.y  = element_text(size = 13, lineheight = 0.95),  # bigger labels
+#     axis.text.x  = element_text(size = 12),
+#     plot.title   = element_text(size = 16, face = "bold", hjust = 0.5),
+#     plot.margin  = margin(10, 16, 10, 40, "pt")  # extra LEFT margin to avoid clipping
+#   )
+# 
+# p
+# 
+# ```
+
+# ```{r}
+# # Vector PDF (great for LaTeX)
+# ggsave("Top10_Missing_Variables.pdf", plot = p,
+#        width = 11, height = 6, units = "in", device = cairo_pdf)
+# 
+# # Also save a high-res PNG if you prefer
+# ggsave("Top10_Missing_Variables.png", plot = p,
+#        width = 12, height = 7, units = "in", dpi = 300)
+# 
+# ```
+
+
+```{r}
+
+top_missing <- missing_summary %>% slice_max(missing_percent, n = 10)
+
+ggplot(top_missing, aes(x = reorder(variable, missing_percent), y = missing_percent)) +
+  geom_col(fill = "tomato") +
+  coord_flip() +
+  labs(title = "Top 10 Variables with Most Missing Data",
+       x = "Variable",
+       y = "Missing (%)") +
+  theme_minimal(base_size = 12)
+
+ggsave("Top 10 Variables with Most Missing Data.png", width = 10, height = 8, dpi = 300)
+
+```
+
+
+# Ques 01 Total Score
+
+## Highest/Lowest Overall Score to Choose or Exclude Countries
+
+```{r}
+# Mean life ladder across all years for each country was taken
+
+# Computing mean life_ladder per country
+mean_scores <- happiness %>%
+  group_by(country_name) %>%
+  summarise(mean_life_ladder = mean(life_ladder, na.rm = TRUE),
+            n_years = dplyr::n()) %>%
+  arrange(desc(mean_life_ladder))
+
+# Summary of top 10 happiest and bottom 10 least happy countries
+top10 <- mean_scores %>% slice_head(n = 10)
+bottom10 <- mean_scores %>% slice_tail(n = 10)
+
+top10
+bottom10
+```
+
+
+
+```{r}
+
+# Bar Plot to visualize top 10 happiest countries
+
+ggplot(top10,
+       aes(x = reorder(country_name, -mean_life_ladder),
+           y = mean_life_ladder)) +
+  geom_col(fill = "darkseagreen3", color = "black", width = 0.7) +
+  geom_text(aes(label = round(mean_life_ladder, 2)),
+            vjust = -0.4, size = 3.6) +
+  labs(title = "Top 10 Happiest Countries",
+       x = "Country",
+       y = "Happiness Score") +
+  theme_minimal(base_size = 12) +
+  theme(plot.title = element_text(face = "bold", hjust = 0.5),
+        axis.text.x = element_text(angle = 45, hjust = 1,size = 12),
+        panel.grid.minor = element_blank()) +
+  expand_limits(y = max(top10$mean_life_ladder) * 1.08)
+
+ggsave("Top 10 Happiest Countries.png", width = 8, height = 6, dpi = 300)
+
+```
+
+```{r}
+
+# Bar Plot to visualize bottom 10 least happy countries
+
+ggplot(bottom10,
+       aes(x = reorder(country_name, mean_life_ladder),
+           y = mean_life_ladder)) +
+  geom_col(fill = "skyblue", color = "black", width = 0.7) +
+  geom_text(aes(label = round(mean_life_ladder, 2)),
+            vjust = -0.4, size = 3.6) +
+  labs(title = "Bottom 10 Least Happy Countries",
+       x = "Country",
+       y = "Happiness Score") +
+  theme_minimal(base_size = 12) +
+  theme(plot.title = element_text(face = "bold", hjust = 0.5),
+        axis.text.x = element_text(angle = 45, hjust = 1,size = 12),
+        panel.grid.minor = element_blank()) +
+  expand_limits(y = max(bottom10$mean_life_ladder) * 1.08)
+
+ggsave("Bottom 10 Least Happy Countries.png", width = 8, height = 6, dpi = 300)
+
+```
+
+
+```{r}
+
+# Bar Plots Combining Top 10 and Bottom 10 Countries (Vertical)
+
+combined_top_bottom_countries <- bind_rows(
+  bottom10 %>% mutate(Group = "Bottom group"),
+  top10    %>% mutate(Group = "Top group")
+) %>%
+  arrange(mean_life_ladder) %>%                       # global order
+  mutate(
+    Country = factor(country_name, levels = country_name), # keep order
+    Label   = round(mean_life_ladder, 2)
+  )
+
+# Plotting
+
+combined_bar_plot <- ggplot(combined_top_bottom_countries,
+            aes(x = Country, y = mean_life_ladder, fill = Group)) +
+  geom_col(color = "black", width = 0.65) +
+  geom_text(aes(label = Label), vjust = -0.35, size = 3.4, fontface = "bold") +
+  scale_fill_manual(values = c("Bottom group" = "skyblue",
+                               "Top group"    = "darkseagreen3")) +
+  scale_x_discrete(labels = function(x) str_wrap(x, width = 12)) +  # wrap long names
+  labs(
+    title = "Top 10 Happiest vs Bottom 10 Least Happy Countries",
+    x = "Countries",
+    y = "Mean Happiness Scores",
+    fill = "Group"
+  ) +
+  theme_minimal(base_size = 13) +
+  theme(
+    plot.title  = element_text(face = "bold", hjust = 0.5, size = 15),
+    axis.text.x = element_text(angle = 90, hjust = 1, size = 10),  # straight + wrapped
+    axis.text.y = element_text(size = 11),
+    axis.title  = element_text(face = "bold"),
+    panel.grid.minor = element_blank(),
+    legend.position  = "top",
+    legend.title     = element_text(face = "bold"),
+    plot.margin      = margin(12, 18, 14, 18)
+  ) +
+  expand_limits(y = max(combined_top_bottom_countries$mean_life_ladder) * 1.10) +     # headroom for labels
+  coord_cartesian(clip = "off")                                     # prevent clipping
+
+combined_bar_plot
+
+
+ggsave("Top10_vs_Bottom10_Happiness_Bar_Plot.png",plot = combined_bar_plot, width = 10, height = 6, dpi = 300) 
+
+```
+
+```{r}
+
+# Bar Plots Combining Top 10 and Bottom 10 Countries (Horizontal)
+combined_top_bottom_countries <- bind_rows(
+  bottom10 %>% mutate(Group = "Bottom group"),
+  top10    %>% mutate(Group = "Top group")
+) %>%
+  arrange(mean_life_ladder) %>%
+  mutate(
+    CountryOrder = factor(country_name, levels = country_name),
+    Label        = round(mean_life_ladder, 2)
+  )
+
+#Plotting
+
+ggplot(combined_top_bottom_countries, aes(x = CountryOrder, y = mean_life_ladder, fill = Group)) +
+  geom_col(color = "black", width = 0.7) +
+  geom_text(aes(label = Label), hjust = -0.1, size = 3.4, fontface = "bold") +
+  scale_fill_manual(values = c("Bottom group" = "skyblue",
+                               "Top group"    = "darkseagreen3")) +
+  labs(title = "Top 10 Happiest vs Bottom 10 Least Happy Countries",
+       x = "Countries", y = "Mean Happiness Score", fill = "Group") +
+  coord_flip() +
+  theme_minimal(base_size = 13) +
+  theme(
+    plot.title = element_text(face = "bold", hjust = 1, size = 15),
+    axis.text.y = element_text(size = 10),  # long names read naturally
+    panel.grid.minor = element_blank(),
+    legend.position = "right",
+    legend.title = element_text(face = "bold")
+  ) +
+  expand_limits(y = max(combined_top_bottom_countries$mean_life_ladder) * 1.10)
+
+
+ggsave("Top10_vs_Bottom10_Happiness_Bar_Plot_Horizontal.png", width = 10, height = 6, dpi = 300) 
+
+```
+
+
+```{r}
+
+# Filter data set for only top 10 countries
+top10_box_data <- happiness %>%
+  filter(country_name %in% top10$country_name)
+# Box Plot
+ggplot(top10_box_data,
+       aes(x = reorder(country_name, life_ladder, FUN = median),
+           y = life_ladder)) +
+  geom_boxplot(fill = "darkseagreen3", color = "black", width = 0.6, outlier.color = "black") +
+  stat_summary(fun = mean, geom = "point", shape = 18, size = 2.5, color = "red") +  # red points shows the mean
+  coord_flip() +
+  labs(
+    title = "Top 10 Happiest Countries (2008–2018)",
+    x = "Country",
+    y = "Happines Score"
+  ) +
+  theme_minimal(base_size = 12) +
+  theme(
+    plot.title = element_text(face = "bold", hjust = 0.5, size = 15),
+    axis.title = element_text(face = "bold"),
+    axis.text = element_text(size = 10,face = "bold"),
+    panel.grid.minor = element_blank()
+  )
+
+ggsave("Top 10 Happiest Countries Box Plot.png", width = 10, height = 6, dpi = 300)
+
+```
+
+
+```{r}
+
+# Filter data set for only bottom 10 countries
+
+bottom10_box_data <- happiness %>%
+  filter(country_name %in% bottom10$country_name)
+
+# Box plot
+ggplot(bottom10_box_data,
+       aes(x = reorder(country_name, life_ladder, FUN = median),
+           y = life_ladder)) +
+  geom_boxplot(fill = "skyblue", color = "black", width = 0.6, outlier.color = "black") +
+  stat_summary(fun = mean, geom = "point", shape = 18, size = 2.5, color = "firebrick3") +  # red mean points
+  coord_flip() +
+  labs(
+    title = "Bottom 10 Least Happy Countries (2008–2018)",
+    x = "Country",
+    y = "Happiness Score"
+  ) +
+  theme_minimal(base_size = 12) +
+  theme(
+    plot.title = element_text(face = "bold", hjust = 0.5, size = 15),
+    axis.title = element_text(face = "bold"),
+    axis.text = element_text(size = 10,face = "bold"),
+    panel.grid.minor = element_blank()
+  )
+
+ggsave("Bottom 10 Least Happy Countries Box Plot.png", width = 10, height = 6, dpi = 300)
+
+```
+
+
+## Factors with strong influence to happiness Score
+
+```{r}
+
+# Dropping columns with >50% missing values
+
+#missing_val50_drop <- colMeans(is.na(happiness)) * 100
+
+happiness_clean <- happiness %>%
+  # drop id & unwanted families first
+  select(-any_of(c("year", "country_name")),
+         -matches("gini"),
+         -matches("standard_deviation")) %>%
+  # keep only numeric
+  select(where(is.numeric)) %>%
+  # keep columns with <50% missing (works on the *current* df)
+  select(where(~ mean(is.na(.)) < 0.50))
+
+#  Correlation Coefficient Analysis
+cor_vec <- sapply(
+  happiness_clean %>% select(-life_ladder),
+  function(x) cor(happiness_clean$life_ladder, x, 
+                  use = "pairwise.complete.obs", method = "pearson")
+)
+
+# Create a tidy table of results
+cor_with_life <- tibble(
+  variable = names(cor_vec),
+  pearson  = as.numeric(cor_vec),
+  abs_pearson = abs(pearson)
+) %>%
+  arrange(desc(abs_pearson))
+
+#  View Associations
+head(cor_with_life, 20)
+
+```
+
+
+```{r}
+
+
+# Correlation Heat map
+
+cor_matrix <- cor(happiness_clean, use = "pairwise.complete.obs", method = "pearson")
+
+# Reorder to appear Life Ladder first
+
+if ("life_ladder" %in% colnames(cor_matrix)) {
+  others <- setdiff(colnames(cor_matrix), "life_ladder")
+  ord <- c("life_ladder",
+           others[order(abs(cor_matrix["life_ladder", others]), decreasing = TRUE)])
+  cor_matrix <- cor_matrix[ord, ord]
+}
+
+cor_long <- melt(cor_matrix, varnames = c("Var1", "Var2"), value.name = "value") %>%
+  mutate(
+    Var1 = factor(Var1, levels = colnames(cor_matrix)),
+    Var2 = factor(Var2, levels = colnames(cor_matrix)),
+    value_label = round(value, 2)
+  )
+
+
+ggplot(cor_long, aes(x = Var1, y = Var2, fill = value)) +
+  geom_tile(color = "white") +
+  geom_text(aes(label = value_label), size = 4, color = "black", fontface = "bold") +
+  scale_fill_gradient2(
+    low = "steelblue", mid = "white", high = "red",
+    midpoint = 0, limits = c(-1, 1), name = "Pearson\nCorrelation"
+  ) +
+  coord_fixed() +
+  labs(
+    title = "Strongest Associated Factors with Happiness Score",
+    x = "", y = ""
+  ) +
+  theme_minimal(base_size = 11) +
+  theme(
+    plot.title = element_text(hjust = 0.5, face = "bold", margin = margin(b = 10)),
+    axis.text.x = element_text(angle = 45, vjust = 1, hjust = 1, size = 10, face = "bold"),
+    axis.text.y = element_text(size = 10, face = "bold", color = "black"),
+    panel.grid = element_blank(),
+    legend.position = "right",
+    plot.margin = margin(t = 25, r = 10, b = 10, l = 10)
+  )
+
+
+ggsave("Correlation_Heatmap.png", width = 10, height = 8, dpi = 300)
+
+```
+
+
+```{r}
+
+# Bar Plot to rank the correlations
+
+
+bar_df <- cor_with_life %>%
+  mutate(
+    variable_label = gsub("_", " ", variable) %>% str_wrap(28),
+    direction      = ifelse(pearson >= 0, "Positive", "Negative")
+  ) %>%
+  arrange(pearson) %>%  # sort from most negative to most positive
+  mutate(variable_label = factor(variable_label, levels = variable_label))
+
+max_abs <- max(abs(bar_df$pearson), na.rm = TRUE)
+
+ggplot(bar_df, aes(x = pearson, y = variable_label, fill = direction)) +
+  geom_hline(yintercept = 0, color = "grey60") +  # visual baseline after flip
+  geom_col(width = 0.7, color = "black") +
+  geom_text(aes(label = sprintf("%.2f", pearson),
+                hjust = ifelse(pearson >= 0, -0.15, 1.15)),
+            size = 3.2, fontface = "bold") +
+  scale_fill_manual(values = c("Positive" = "red", "Negative" = "steelblue")) +
+  coord_flip(clip = "off") +
+  coord_cartesian(xlim = c(-max_abs * 1.1, max_abs * 1.1)) +  # <-- space for labels (value axis)
+  labs(
+    title = "Strength of Association with Happiness",
+    x = "Pearson Correlation",
+    y = "Features",
+    fill = "Direction"
+  ) +
+  theme_minimal(base_size = 14) +
+  theme(
+    plot.title = element_text(hjust = 0.5, face = "bold"),
+    axis.title.x = element_text(face = "bold"),
+    axis.title.y = element_text(hjust = 0.7,vjust = 0.5, face = "bold"),
+    axis.text.y  = element_text(size = 9,face = "bold",margin = margin(r = 15)),
+    legend.position = "top",
+    panel.grid.minor = element_blank(),
+    plot.margin = margin(t = 15, r = 20, b = 10, l = 10)
+  )
+
+ggsave("Factors Association Ranking with Bar Plot.png", width = 10, height = 6, dpi = 300)
+
+```
+
+
+
+```{r}
+# Pairwise Scatter Plots
+
+# Define top correlated variables
+top_vars <- c("social_support", "democratic_quality","healthy_life_expectancy_at_birth", "log_gdp_per_capita",                               "perceptions_of_corruption","confidence_in_national_government")
+
+# Create individual scatter plots for each variable
+for (var in top_vars) {
+  p <- ggplot(happiness_clean, aes_string(x = var, y = "life_ladder")) +
+    geom_point(color = "lightblue", alpha = 0.6, size = 2.5) +  # blue points
+    geom_smooth(method = "lm", color = "red", se = TRUE) + # red regression line
+    labs(
+      title = paste("Happiness vs", gsub("_", " ", var)),
+      x = gsub("_", " ", var),
+      y = "Happiness Score"
+    ) +
+    theme_minimal(base_size = 12) +
+    theme(
+      plot.title = element_text(hjust = 0.5,face = "bold" , size = 13),
+      axis.title = element_text(),
+      panel.grid.minor = element_blank()
+    )
+  
+  print(p)  # Display each plot separately
+  
+  # Optionally save each plot as an individual file
+  ggsave(
+    filename = paste0("scatter_", var, ".png"),
+    plot = p,
+    width = 8, height = 6, dpi = 300
+  )
+}
+
+
+
+```
+
+
+# Ques 02 Gini Index
+
+```{r}
+# Step 1: Extract the last (most recent) record for each country as it appears in the data
+gini_last_year <- happiness %>%
+  group_by(country_name) %>%
+  slice_tail(n = 1) %>%      # last observation per country (not max year)
+  ungroup() %>%
+  select(country_name, year, gini_of_household_income_reported_in_gallup_by_wp5_year) %>%
+  rename(
+    last_year = year,
+    gini_gallup_last_year = gini_of_household_income_reported_in_gallup_by_wp5_year
+  )
+
+# Step 2: View summary
+
+gini_last_year %>%
+  summarise(
+    count = n(),
+    mean_gini = mean(gini_gallup_last_year, na.rm = TRUE),
+    median_gini = median(gini_gallup_last_year, na.rm = TRUE),
+    sd_gini = sd(gini_gallup_last_year, na.rm = TRUE),
+    min_gini = min(gini_gallup_last_year, na.rm = TRUE),
+    max_gini = max(gini_gallup_last_year, na.rm = TRUE),
+    range_gini = max_gini - min_gini,
+    iqr_gini = IQR(gini_gallup_last_year, na.rm = TRUE)
+  )
+
+```
+
+```{r}
+n_distinct(gini_last_year$country_name)
+nrow(gini_last_year)
+
+```
+
+```{r}
+head(gini_last_year)
+summary(gini_last_year$gini_gallup_last_year)
+```
+
+
+
+```{r}
+
+# Bar chart of data availability by year
+
+ggplot(gini_last_year, aes(x = factor(last_year))) +
+  geom_bar(fill = "steelblue", color = "black") +
+  labs(
+    title = "Number of Countries by Latest Year Available",
+    x = "Latest Year",
+    y = "Number of Countries"
+  ) +
+  theme_minimal(base_size = 12) +
+  theme(
+    plot.title = element_text(hjust = 0.5, face = "bold"),
+    axis.title.x = element_text(face = "bold"),
+    axis.title.y = element_text(face = "bold"),
+    panel.grid.minor = element_blank()
+  )
+
+ggsave("Gini_Data_Availability_Countries_by_year.png", width = 8, height = 6, dpi = 300)
+
+```
+
+
+```{r}
+# Box plot to show the distribution of gini index (Gallup) available by last year 
+
+gini_plot <- gini_last_year %>%
+  filter(!is.na(gini_gallup_last_year))
+
+ggplot(gini_plot, aes(x = "", y = gini_gallup_last_year)) +
+  geom_boxplot(fill = "darkseagreen", color = "black", width = 0.3, outlier.shape = NA, alpha = 0.80) +
+  stat_summary(fun = mean, geom = "point", shape = 18, size = 3, color = "darkred") +
+  geom_jitter(width = 0.1, alpha = 0.5, size = 1.5, color = "purple") +
+  labs(
+    title = "Distribution of Gini Index by Latest Year for All Countries",
+    y = "Gini Index [scales (0–1)]",  #, higher gini index depicts more inequality in income
+    x = NULL
+  ) +
+  theme_minimal(base_size = 13) +
+  theme(
+    plot.title = element_text(face = "bold", hjust = 0.5),
+    axis.title.y = element_text(face = "bold"),
+    panel.grid.minor = element_blank()
+  )
+
+ggsave("Distribution of Gini Index by Latest Year.png", width = 8, height = 8, dpi = 300)
+
+```
+
+
+```{r}
+
+
+# Bar Plot consisting  Top 5 countries with highest income inequality and Bottom 5 with lowest inequality
+
+top5_gini <- gini_last_year %>%
+  arrange(desc(gini_gallup_last_year)) %>%
+  slice_head(n = 5) %>%
+  mutate(Category = "Highest Inequality")
+
+bottom5_gini <- gini_last_year %>%
+  arrange(gini_gallup_last_year) %>%
+  slice_head(n = 5) %>%
+  mutate(Category = "Lowest Inequality")
+
+# Combine both sets
+gini_compare <- bind_rows(top5_gini, bottom5_gini)
+
+# Reorder for plotting
+gini_compare <- gini_compare %>%
+  mutate(country_name = reorder(country_name, gini_gallup_last_year))
+
+# Create the bar plot
+ggplot(gini_compare, aes(x = country_name, y = gini_gallup_last_year, fill = Category)) +
+  geom_col(width = 0.7, color = "black") +
+  geom_text(aes(label = round(gini_gallup_last_year, 3)), 
+            vjust = -0.4, size = 3.8, fontface = "bold") +
+  scale_fill_manual(values = c("Highest Inequality" = "darkseagreen", "Lowest Inequality" = "goldenrod1")) +
+  labs(
+    title = "Five Countries with Highest and Lowest Income Inequality",
+    x = "Country",
+    y = "Gini Index (0-1)", # Higher Gini Index leads to more income inequality
+    fill = "Category"
+  ) +
+  theme_minimal(base_size = 12) +
+  theme(
+    plot.title = element_text(face = "bold", hjust = 0.1),
+    axis.text.x = element_text(angle = 45, hjust = 1, size = 10),
+    axis.text.y = element_text(size = 10),
+    legend.title = element_text(face = "bold"),
+    legend.position = "top",
+    panel.grid.minor = element_blank()
+  ) +
+  expand_limits(y = max(gini_compare$gini_gallup_last_year) * 1.08)
+
+
+ggsave("Five Countries with Highest and Lowest Income Inequality.png", width = 8, height = 6, dpi = 300)
+
+```
+
+
+# Ques 4 comparison of Hong Kong, China and Germany. 3 additional aspects of our choice
+
+
+```{r}
+# Using Life Ladder, Social Support and Log GDP Per Capita
+
+# Filter the three countries
+countries <- c("Hong Kong S.A.R. of China", "China", "Germany")
+
+compare_data <- happiness %>%
+  filter(country_name %in% countries)
+
+# Calculate mean values for selected variables
+avg_values <- compare_data %>%
+  group_by(country_name) %>%
+  summarise(across(c(life_ladder, social_support, log_gdp_per_capita),
+                   mean, na.rm = TRUE))
+
+# Reshape data for plotting
+avg_long <- avg_values %>%
+  pivot_longer(-country_name, names_to = "Variable", values_to = "Average")
+
+# Create vertical bar plot
+ggplot(avg_long, aes(x = Variable, y = Average, fill = country_name)) +
+  geom_bar(stat = "identity", position = "dodge", width = 0.7) +
+  geom_text(aes(label = round(Average, 2)), 
+            position = position_dodge(width = 0.7), 
+            vjust = -0.4, size = 3.5) +
+  theme_minimal(base_size = 13) +
+  labs(title = "Comparison of Key Happiness Indicators (2008–2018)",
+      # subtitle = "Hong Kong vs China vs Germany",
+       x = "Factors", y = "Average", fill = "Country") +
+  
+  scale_x_discrete(labels = c(
+    "life_ladder" = "Happiness Score",
+    "log_gdp_per_capita" = "GDP per Capita (log)",
+    "social_support" = "Social Support"
+  )) +
+  
+  theme(
+    axis.text.x = element_text(face = "bold", angle = 0, vjust = 1, hjust = 0.5),
+    plot.title = element_text(face = "bold", size = 15),
+    legend.position = "top"
+  ) +
+  scale_fill_manual(values = c("China" = "#D94A44",
+                               "Hong Kong S.A.R. of China" = "#3B5BA5",
+                               "Germany" = "#E6B422"))
+
+ggsave("Comparison of Key Happiness Indicators.png", width = 10, height = 8, dpi = 300)
+
+```
+
+
+# 3 Additional Aspects
+
+
+```{r}
+
+# Using Freedom_to_make_life_choices
+
+pal <- c("China" = "#D94A44",
+         "Hong Kong S.A.R. of China" = "#3B5BA5",
+         "Germany" = "#E6B422")
+
+# Filter and calculate mean freedom scores
+countries <- c("Hong Kong S.A.R. of China", "China", "Germany")
+
+avg_freedom <- happiness %>%
+  filter(country_name %in% countries) %>%
+  group_by(country_name) %>%
+  summarise(mean_freedom = mean(freedom_to_make_life_choices, na.rm = TRUE))
+
+# Create vertical bar plot
+ggplot(avg_freedom, aes(x = country_name, y = mean_freedom, fill = country_name)) +
+  geom_bar(stat = "identity", width = 0.5) +
+  geom_text(aes(label = round(mean_freedom, 2)), vjust = -0.5, size = 4) +
+  scale_fill_manual(values = pal) +
+  theme_minimal(base_size = 13) +
+  labs(title = "Freedom to Make Life Choices (2008–2018)",
+       subtitle = "Comparison of Hong Kong, China, and Germany",
+       x = "Country", y = "Average of Freedom Scores ",
+       fill = "Country") +
+  theme(
+    plot.title = element_text(face = "bold", size = 14),
+    legend.position = "none",
+    axis.text.x = element_text(face = "bold")
+    
+  
+  )
+
+ggsave("Aspect 01 Freedom to Make Life Choices.png", width = 8, height = 6, dpi = 300)
+
+```
+
+
+
+
+```{r}
+# Using perceptions_of_corruption
+
+pal <- c("China" = "#D94A44",
+         "Hong Kong S.A.R. of China" = "#3B5BA5",
+         "Germany" = "#E6B422")
+
+# Filter and calculate mean corruption perception scores
+countries <- c("Hong Kong S.A.R. of China", "China", "Germany")
+
+avg_corruption <- happiness %>%
+  filter(country_name %in% countries) %>%
+  group_by(country_name) %>%
+  summarise(mean_corruption = mean(perceptions_of_corruption, na.rm = TRUE))
+
+# Create vertical bar plot
+ggplot(avg_corruption, aes(x = country_name, y = mean_corruption, fill = country_name)) +
+  geom_bar(stat = "identity", width = 0.6) +
+  geom_text(aes(label = round(mean_corruption, 2)), vjust = -0.5, size = 4) +
+  scale_fill_manual(values = pal) +
+  theme_minimal(base_size = 13) +
+  labs(
+    title = "Perceptions of Corruption (2008–2018)",
+    subtitle = "Comparison of Hong Kong, China, and Germany",
+    x = "Country",
+    y = "Average Score of Perceived Corruption (Ranges 0–1)",
+    fill = "Country"
+  ) +
+  theme(
+    plot.title = element_text(face = "bold", size = 15),
+    legend.position = "none",
+    axis.text.x = element_text(face = "bold")
+  )
+
+ggsave("Aspect 02 Perceptions of Corruption (2008–2018).png", width = 8, height = 6, dpi = 300)
+
+#A higher value on this scale means less perceived corruption.
+#Taller bars → better corruption perception (less corruption).
+#Shorter bars → worse corruption perception (more corruption).
+
+```
+
+
+
+```{r}
+
+# Using Democratic Quality
+# Calculate average democratic quality
+democracy_avg <- happiness %>%
+  filter(country_name %in% countries) %>%
+  group_by(country_name) %>%
+  summarise(mean_democracy = mean(democratic_quality, na.rm = TRUE))
+
+# Create vertical bar plot
+ggplot(democracy_avg, aes(x = country_name, y = mean_democracy, fill = country_name)) +
+  geom_bar(stat = "identity", width = 0.6) +
+  geom_text(aes(label = round(mean_democracy, 2)), vjust = -0.5, size = 4) +
+  scale_fill_manual(values = pal) +
+  theme_minimal(base_size = 13) +
+  labs(
+    title = "Democratic Quality (2008–2018)",
+    subtitle = "Comparison of Hong Kong, China, and Germany",
+    x = "Country",
+    y = "Average Score of Democratic Quality (Ranges 0–1)",
+    fill = "Country"
+  ) +
+  theme(
+    plot.title = element_text(face = "bold", size = 15),
+    legend.position = "none",
+    axis.text.x = element_text(face = "bold")
+  )
+
+ggsave("Aspect 03 Democratic Quality (2008–2018).png", width = 8, height = 6, dpi = 300)
+
+
+```
+
+
+
+```{r}
+
+# Using healthy_life_expectancy_at_birth
+
+
+# Line Plot visualizes how healthy life expectancy changed over time (2008-2018)
+
+# Filter and select variable
+health_data <- happiness %>%
+  filter(country_name %in% countries) %>%
+  select(country_name, year, healthy_life_expectancy_at_birth)
+
+# Line graph
+ggplot(health_data, aes(x = year, y = healthy_life_expectancy_at_birth,
+                        color = country_name, group = country_name)) +
+  geom_line(size = 1.2) +
+  geom_point(size = 2) +
+  scale_color_manual(values = pal) +
+  theme_minimal(base_size = 13) +
+  labs(
+    title = "Healthy Life Expectancy at Birth (2008–2018)",
+    subtitle = "Comparison of Hong Kong, China, and Germany",
+    x = "Year",
+    y = "Healthy Life Expectancy (Years)",
+    color = "Country"
+  ) +
+  theme(
+    plot.title = element_text(face = "bold", size = 15),
+    legend.position = "top",
+    axis.text.x = element_text(angle = 0, vjust = 0.5)
+  )
+
+ggsave("Aspect 04 Healthy Life Expectancy at Birth (2008–2018).png", width = 8, height = 6, dpi = 300)
+
+```
+
